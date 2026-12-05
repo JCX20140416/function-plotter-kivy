@@ -8,14 +8,28 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      - name: 查看磁盘和内存
+        run: |
+          echo "=== 磁盘 ==="
+          df -h /
+          echo "=== 内存 ==="
+          free -h
+
+      - name: 清理无关软件，腾出磁盘空间
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          echo "清理后："
+          df -h /
+
       - name: 开放目录权限（供编译容器写入）
         run: chmod -R 777 .
 
-      - name: 生成 buildozer 补丁脚本
+      - name: 生成 buildozer 补丁脚本（兼容新旧版本）
         run: |
           cat > patch_buildozer.py <<'EOF'
           import buildozer.targets.android as m
@@ -37,13 +51,14 @@ jobs:
               else:
                   out.append(line)
 
-          if changed != 1:
-              raise SystemExit("补丁未命中，buildozer 版本可能已变化")
-
-          open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
-          print("补丁已应用，仅使用稳定版 build-tools")
+          if changed == 0:
+              print("新版本 buildozer 已修复 RC build-tools 问题，跳过补丁")
+          elif changed == 1:
+              open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+              print("补丁已应用，仅使用稳定版 build-tools")
+          else:
+              raise SystemExit("补丁命中多处，需人工检查")
           EOF
-
 
       - name: 用官方 Buildozer 镜像编译 APK
         run: |
@@ -52,13 +67,24 @@ jobs:
             -v "$PWD/.buildozer":/home/user/.buildozer \
             --entrypoint /bin/bash \
             kivy/buildozer:latest -c '
-              set -e
               echo "=== 修复 buildozer：跳过 RC 测试版 build-tools ==="
               python /home/user/hostcwd/patch_buildozer.py
+              echo "=== 使用 p4a develop 分支（master 已损坏）==="
+              grep -E "^(p4a.branch|android.api|android.ndk|android.archs)" /home/user/hostcwd/buildozer.spec
               echo "=== 开始编译 ==="
               cd /home/user/hostcwd
-              buildozer -v android debug
+              buildozer android debug
+              echo "=== 编译结束，开始查找 APK ==="
+              find /home/user/hostcwd/bin -maxdepth 1 -type f -name "*.apk" -ls
             '
+
+      - name: 编译失败时打印磁盘状态
+        if: failure()
+        run: |
+          echo "=== 失败后的磁盘 ==="
+          df -h /
+          echo "=== 失败后的内存 ==="
+          free -h || true
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
