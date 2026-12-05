@@ -12,13 +12,30 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 开放目录权限（供编译容器写入）
-        run: chmod -R 777 .
+      - name: 预下载安卓 SDK 并修复 build-tools 版本目录名
+        run: |
+          mkdir -p .buildozer
+          chmod -R 777 .buildozer .
+          docker run --rm \
+            -v "$PWD":/home/user/hostcwd \
+            -v "$PWD/.buildozer":/home/user/.buildozer \
+            kivy/buildozer:latest android debug || true
+          BT=".buildozer/android/platform/android-sdk/build-tools"
+          if [ -d "$BT" ]; then
+            for d in "$BT"/*-rc*; do
+              [ -d "$d" ] || continue
+              base=$(basename "$d")
+              alias="${base//-/}"
+              [ -e "$BT/$alias" ] || cp -a "$d" "$BT/$alias"
+              echo "兼容目录已建立: $alias -> $base"
+            done
+          fi
 
       - name: 用官方 Buildozer 镜像编译 APK
         run: |
           docker run --rm \
             -v "$PWD":/home/user/hostcwd \
+            -v "$PWD/.buildozer":/home/user/.buildozer \
             kivy/buildozer:latest android debug
 
       - name: 上传 APK
