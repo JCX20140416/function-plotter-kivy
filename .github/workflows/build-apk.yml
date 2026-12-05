@@ -18,25 +18,32 @@ jobs:
       - name: 生成 buildozer 补丁脚本
         run: |
           cat > patch_buildozer.py <<'EOF'
-          import re
           import buildozer.targets.android as m
 
           path = m.__file__
-          src = open(path, encoding="utf-8").read()
-          pattern = r"^(\s*)build_tools_versions\.append$parse\(version$\)$"
+          lines = open(path, encoding="utf-8").read().splitlines()
+          out = []
+          changed = 0
+          target = "build_tools_versions.append(parse(version))"
 
-          def repl(match):
-              ind = match.group(1)
-              return (ind + "v = parse(version)\n" +
-                      ind + "if not v.is_prerelease:\n" +
-                      ind + "    build_tools_versions.append(v)")
+          for line in lines:
+              stripped = line.strip()
+              if stripped == target:
+                  indent = line[:len(line) - len(line.lstrip())]
+                  out.append(indent + "v = parse(version)")
+                  out.append(indent + "if not v.is_prerelease:")
+                  out.append(indent + "    build_tools_versions.append(v)")
+                  changed += 1
+              else:
+                  out.append(line)
 
-          patched, n = re.subn(pattern, repl, src, count=1, flags=re.M)
-          if n != 1:
-              raise SystemExit("补丁未命中：buildozer 版本可能已变化")
-          open(path, "w", encoding="utf-8").write(patched)
-          print("补丁已应用：仅使用稳定版 build-tools，跳过 RC 测试版")
+          if changed != 1:
+              raise SystemExit("补丁未命中，buildozer 版本可能已变化")
+
+          open(path, "w", encoding="utf-8").write("\n".join(out) + "\n")
+          print("补丁已应用，仅使用稳定版 build-tools")
           EOF
+
 
       - name: 用官方 Buildozer 镜像编译 APK
         run: |
