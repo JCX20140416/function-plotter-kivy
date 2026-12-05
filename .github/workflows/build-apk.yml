@@ -7,37 +7,19 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 安装 Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
+      - name: 开放目录权限（供编译容器写入）
+        run: chmod -R 777 .
 
-      - name: 安装系统依赖
+      - name: 用官方 Buildozer 镜像编译 APK
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            git zip unzip openjdk-17-jdk autoconf libtool pkg-config \
-            build-essential python3-dev libffi-dev libssl-dev \
-            libsdl2-dev libsdl2-image-dev libsdl2-mixer-dev libsdl2-ttf-dev \
-            libgstreamer1.0-dev gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good libgstreamer-plugins-base1.0-dev
-
-      - name: 安装构建工具
-        run: |
-          curl https://sh.rustup.rs -sSf | sh -s -- -y
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          python -m pip install --upgrade pip setuptools wheel
-          python -m pip install cython==0.29.34 buildozer
-
-      - name: 编译 APK
-        run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          buildozer -v android debug
+          docker run --rm \
+            -v "$PWD":/home/user/hostcwd \
+            kivy/buildozer:latest android debug
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
