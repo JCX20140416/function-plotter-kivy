@@ -12,31 +12,46 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: 预下载安卓 SDK 并修复 build-tools 版本目录名
+      - name: 开放目录权限（供编译容器写入）
+        run: chmod -R 777 .
+
+      - name: 生成 buildozer 补丁脚本
         run: |
-          mkdir -p .buildozer
-          chmod -R 777 .buildozer .
-          docker run --rm \
-            -v "$PWD":/home/user/hostcwd \
-            -v "$PWD/.buildozer":/home/user/.buildozer \
-            kivy/buildozer:latest android debug || true
-          BT=".buildozer/android/platform/android-sdk/build-tools"
-          if [ -d "$BT" ]; then
-            for d in "$BT"/*-rc*; do
-              [ -d "$d" ] || continue
-              base=$(basename "$d")
-              alias="${base//-/}"
-              [ -e "$BT/$alias" ] || cp -a "$d" "$BT/$alias"
-              echo "兼容目录已建立: $alias -> $base"
-            done
-          fi
+          cat > patch_buildozer.py <<'EOF'
+          import re
+          import buildozer.targets.android as m
+
+          path = m.__file__
+          src = open(path, encoding="utf-8").read()
+          pattern = r"^(\s*)build_tools_versions\.append$parse\(version$\)$"
+
+          def repl(match):
+              ind = match.group(1)
+              return (ind + "v = parse(version)\n" +
+                      ind + "if not v.is_prerelease:\n" +
+                      ind + "    build_tools_versions.append(v)")
+
+          patched, n = re.subn(pattern, repl, src, count=1, flags=re.M)
+          if n != 1:
+              raise SystemExit("补丁未命中：buildozer 版本可能已变化")
+          open(path, "w", encoding="utf-8").write(patched)
+          print("补丁已应用：仅使用稳定版 build-tools，跳过 RC 测试版")
+          EOF
 
       - name: 用官方 Buildozer 镜像编译 APK
         run: |
           docker run --rm \
             -v "$PWD":/home/user/hostcwd \
             -v "$PWD/.buildozer":/home/user/.buildozer \
-            kivy/buildozer:latest android debug
+            --entrypoint /bin/bash \
+            kivy/buildozer:latest -c '
+              set -e
+              echo "=== 修复 buildozer：跳过 RC 测试版 build-tools ==="
+              python /home/user/hostcwd/patch_buildozer.py
+              echo "=== 开始编译 ==="
+              cd /home/user/hostcwd
+              buildozer -v android debug
+            '
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
