@@ -1,5 +1,12 @@
 # -*- coding: utf-8 -*-
-"""函数图像生成器（Kivy 手机版）"""
+#Pydroid run kivy
+"""函数图像生成器（Kivy 手机版）
+
+在手机上运行：
+  1. 安装 Pydroid 3（应用商店 / Google Play 搜 "Pydroid 3"）
+  2. Pydroid 3 菜单 -> Pip -> 安装 kivy
+  3. 打开本文件，点右上角运行按钮
+"""
 
 import ast
 import json
@@ -10,6 +17,7 @@ import wave
 
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.text import LabelBase
 from kivy.core.window import Window
 from kivy.graphics import Color, Line, Rectangle
 from kivy.metrics import dp
@@ -30,6 +38,29 @@ from kivy.core.audio import SoundLoader
 COLORS = ["#e45756", "#4c78a8", "#f58518", "#54a24b",
           "#b279a2", "#72b7b2", "#2b5b84", "#d4a6a6",
           "#e5c07b", "#1a3f5c", "#8a8f98", "#222222"]
+
+# 注册中文字体：优先用打包进 APK 的思源黑体，其次用系统字体兜底。
+# 同时覆盖 Kivy 默认的 Arial / Default，让所有 Label/Button/TextInput 都显示中文。
+FONT_NAME = "ChineseFont"
+_font_candidates = [
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "NotoSansSC-Regular.ttf"),
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "NotoSansCJKsc-Regular.otf"),
+    "/system/fonts/NotoSansCJK-Regular.ttc",
+    "/system/fonts/NotoSansCJKsc-Regular.otf",
+    "/system/fonts/DroidSansFallback.ttf",
+]
+_cjk_font = None
+for _path in _font_candidates:
+    if os.path.exists(_path):
+        _cjk_font = _path
+        break
+
+if _cjk_font:
+    for _name in ("ChineseFont", "Arial", "Default"):
+        try:
+            LabelBase.register(name=_name, fn_regular=_cjk_font)
+        except Exception:
+            pass
 
 
 # ---------------- 表达式解析 ----------------
@@ -220,8 +251,7 @@ class PlotCanvas(Widget):
                     Color(*rgb, 1)
                     y0 = self.y + self.height - dp(20) - i * dp(22)
                     Rectangle(pos=(self.x + dp(8), y0 + dp(6)), size=(dp(16), dp(4)))
-                    Color(0.15, 0.20, 0.25, 1)
-                    # 图例文字用下方标签画布绘制，避免依赖外部字体
+                    # 图例文字省略：下方函数列表已用对应颜色标出每条表达式
 
     def on_touch_down(self, touch):
         if not self.collide_point(*touch.pos):
@@ -298,18 +328,20 @@ class PlotterApp(App):
 
         root = BoxLayout(orientation="vertical", spacing=dp(4), padding=dp(4))
 
-        top = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(4))
-        top.add_widget(self.mk_btn("添加", self.add_function))
-        top.add_widget(self.mk_btn("修改", self.modify_function))
-        top.add_widget(self.mk_btn("删除", self.delete_function))
-        top.add_widget(self.mk_btn("清空", self.clear_functions))
-        top.add_widget(self.mk_btn("键盘", self.open_keyboard))
+        # 顶部按钮行：竖屏手机宽度有限，两行排列，每行按钮自适应宽度
+        top = GridLayout(cols=3, rows=2, size_hint_y=None, height=dp(84), spacing=dp(4))
+        for _text, _cb in [("添加", self.add_function), ("修改", self.modify_function),
+                           ("删除", self.delete_function), ("清空", self.clear_functions),
+                           ("键盘", self.open_keyboard), ("示例", self.open_examples)]:
+            top.add_widget(self.mk_btn(_text, _cb))
         root.add_widget(top)
 
-        body = BoxLayout(orientation="horizontal", spacing=dp(4))
+        # 画布放上面，占约 46% 高度，手机上能看清整张图
+        self.plot = PlotCanvas(size_hint=(1, 0.46))
+        root.add_widget(self.plot)
 
-        panel = BoxLayout(orientation="vertical", size_hint_x=None,
-                          width=dp(280), spacing=dp(4))
+        # 控制面板放下面，可上下滚动；占剩余高度
+        panel = BoxLayout(orientation="vertical", size_hint=(1, 0.54), spacing=dp(4))
         scroll = ScrollView(size_hint=(1, 1))
         inner = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(8), padding=dp(4))
         inner.bind(minimum_height=inner.setter("height"))
@@ -322,8 +354,8 @@ class PlotterApp(App):
         inner.add_widget(self.expr_input)
 
         row = BoxLayout(size_hint_y=None, height=dp(36), spacing=dp(4))
-        row.add_widget(self.mk_btn("示例", self.open_examples))
         row.add_widget(self.mk_btn("颜色", self.open_color_picker))
+        row.add_widget(Widget())
         inner.add_widget(row)
 
         inner.add_widget(Label(text="函数列表（点击选中）", size_hint_y=None, height=dp(24),
@@ -385,11 +417,7 @@ class PlotterApp(App):
                                 size_hint_y=None, height=dp(36))
         inner.add_widget(self.duration)
 
-        body.add_widget(panel)
-
-        self.plot = PlotCanvas()
-        body.add_widget(self.plot)
-        root.add_widget(body)
+        root.add_widget(panel)
 
         self.status = Label(text="就绪", size_hint_y=None, height=dp(26),
                             color=(0.20, 0.32, 0.40, 1))

@@ -3,7 +3,7 @@ title = 函数图像生成器
 package.name = functionplotter
 package.domain = org.workbuddy
 source.dir = .
-source.include_exts = py,png,jpg,kv,atlas,json,txt
+source.include_exts = py,png,jpg,kv,atlas,json,txt,ttf,otf
 version = 1.0
 requirements = python3,kivy
 ; 关键修复：p4a 默认 master 分支在 pip 26.3 下报 capture_logging 导入错误，
